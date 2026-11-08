@@ -1,0 +1,9 @@
+{
+  "regions": ["fra1"],
+  "functions": {
+    "api/run.py": { "maxDuration": 60, "includeFiles": "trading_bot.py" }
+  },
+  "crons": [
+    { "path": "/api/run", "schedule": "10 0 * * *" }
+  ]
+}
