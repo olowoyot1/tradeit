@@ -70,3 +70,47 @@ The Vercel project root directory is `oaatz-engine` (configured in Vercel projec
 The project is pinned to Python 3.12 for Vercel builds. Configure `DATABASE_URL` in Vercel Project Settings before using persistent paper-position routes. Without it, those routes intentionally return HTTP 503; read-only market-data and health routes remain available.
 
 This deployment is an API foundation only. It does not host the separate MagicPath dashboard, run an always-on worker, or enable live exchange execution.
+
+
+## Live dashboard and persistent market scanner
+
+The FastAPI service now serves the dashboard at `/`. It reads testnet market data from `/markets`, risk policy from `/risk-policy`, and paper positions from the persistent ledger. The dashboard prefers the worker's cached `/market-snapshot` endpoint and falls back to a direct read-only exchange scan if no cached snapshot is available.
+
+### Database setup
+
+1. Create a Neon PostgreSQL database.
+2. Apply migrations in order:
+   - `migrations/001_paper_ledger.sql`
+   - `migrations/002_market_scanner.sql`
+3. Add `DATABASE_URL` to the Vercel project environment variables for the `tradeit` project. Use the Neon pooled connection string where appropriate. Never commit it to Git or paste it into chat.
+4. Redeploy the API.
+
+Until these steps are complete, paper-ledger and cached-snapshot endpoints intentionally return a configuration error rather than pretending persistence is active.
+
+### Persistent market worker
+
+Run the worker as a separate long-lived process (Railway, Render, Fly.io, or another worker host):
+
+```bash
+cd oaatz-engine
+pip install .
+python -m app.market_worker
+```
+
+Required environment:
+- `DATABASE_URL`: Neon PostgreSQL connection string
+- `HYPERLIQUID_BASE_URL=https://api.hyperliquid-testnet.xyz`
+
+Optional:
+- `MARKET_SCAN_INTERVAL_SECONDS=60` (minimum 30)
+- `MARKET_SCAN_CONCURRENCY=4` (bounded to 1–4)
+
+The worker only reads public Hyperliquid testnet market metadata and writes snapshots. It contains no wallet, order, signing, or withdrawal functionality. The worker must be deployed separately; Vercel serverless functions are not an always-on worker.
+
+### Current boundaries
+
+- Dashboard and API are testnet/read-only.
+- Paper-trade routes require migration 001 and `DATABASE_URL`.
+- Cached market snapshots require migration 002 and a running worker.
+- Direct `/markets` scans all discovered DEXs with bounded concurrency and may take longer than a cached snapshot.
+- No live order execution, wallet signing, or withdrawals are implemented.
