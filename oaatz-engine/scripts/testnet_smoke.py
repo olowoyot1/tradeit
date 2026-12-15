@@ -49,9 +49,29 @@ def main() -> None:
     if not isinstance(contexts, list) or len(meta["universe"]) != len(contexts):
         raise ValueError("Native market/context count mismatch")
 
+    hip3_market_count = 0
+    first_hip3_dex = dex_names[0] if dex_names else None
+    if first_hip3_dex:
+        hip3_result = post_info(
+            {"type": "metaAndAssetCtxs", "dex": first_hip3_dex}
+        )
+        if not isinstance(hip3_result, list) or len(hip3_result) != 2:
+            raise TypeError("Unexpected HIP-3 metaAndAssetCtxs response")
+        hip3_meta, hip3_contexts = hip3_result
+        if not isinstance(hip3_meta, dict) or not isinstance(
+            hip3_meta.get("universe"), list
+        ):
+            raise TypeError("Missing HIP-3 market universe")
+        if not isinstance(hip3_contexts, list) or len(
+            hip3_meta["universe"]
+        ) != len(hip3_contexts):
+            raise ValueError("HIP-3 market/context count mismatch")
+        hip3_market_count = len(hip3_contexts)
+
     print(
         "TESTNET_READ_ONLY_SMOKE_OK "
         f"hip3_dex_count={len(dex_names)} native_market_count={len(contexts)} "
+        f"sample_hip3_dex={first_hip3_dex} sample_hip3_market_count={hip3_market_count} "
         "orders_placed=0 withdrawals=0"
     )
 
