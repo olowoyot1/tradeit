@@ -20,8 +20,7 @@ def connect():
 
 
 def open_position(data: dict[str, Any]) -> dict[str, Any]:
-    with connect() as conn:
-        with conn.transaction():
+    with connect() as conn, conn.transaction():
             existing = conn.execute(
                 "SELECT * FROM paper_positions WHERE client_trade_id = %s",
                 (data["client_trade_id"],),
