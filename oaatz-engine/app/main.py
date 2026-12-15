@@ -227,7 +227,7 @@ async def scanner_status():
         raise HTTPException(status_code=500, detail="Scanner status read failed") from exc
 
 
-@app.post('/cron/market-scan')
+@app.get('/cron/market-scan')
 async def cron_market_scan(authorization: str | None = Header(default=None)):
     import os
     secret = os.getenv("CRON_SECRET")
