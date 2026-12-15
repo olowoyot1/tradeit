@@ -62,3 +62,11 @@ These checks do not validate an AI strategy or guarantee future trading performa
 3. Add explainable AI research signals with market eligibility and risk gates.
 4. Add hybrid approval queues, alerts, monitoring, and a kill switch.
 5. Complete a sustained paper-trading evaluation before considering any live execution design.
+
+## Vercel deployment
+
+The Vercel project root directory is `oaatz-engine`. The FastAPI serverless entry point is `api/index.py`, which exports the application from `app.main`.
+
+The project is pinned to Python 3.12 for Vercel builds. Configure `DATABASE_URL` in Vercel Project Settings before using persistent paper-position routes. Without it, those routes intentionally return HTTP 503; read-only market-data and health routes remain available.
+
+This deployment is an API foundation only. It does not host the separate MagicPath dashboard, run an always-on worker, or enable live exchange execution.
