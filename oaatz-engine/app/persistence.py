@@ -64,41 +64,40 @@ def open_position(data: dict[str, Any]) -> dict[str, Any]:
 def close_position(position_id: str, exit_reference_price: float) -> dict[str, Any]:
     with connect() as conn, conn.transaction():
         row = conn.execute(
-                "SELECT * FROM paper_positions WHERE id = %s FOR UPDATE",
-                (position_id,),
-            ).fetchone()
-            if not row:
-                raise LookupError("Paper position not found")
-            if row["status"] != "open":
-                raise ValueError("Paper position is already closed")
-            side = row["side"]
-            slip = Decimal("0.0005")
-            fee_rate = Decimal("0.00035")
-            reference = Decimal(str(exit_reference_price))
-            fill = reference * (Decimal("1") - slip if side == "long" else Decimal("1") + slip)
-            qty = Decimal(row["quantity"])
-            entry = Decimal(row["entry_fill_price"])
-            gross = qty * (fill - entry) if side == "long" else qty * (entry - fill)
-            exit_fee = qty * fill * fee_rate
-            net = gross - Decimal(row["entry_fee_usd"]) - exit_fee
-            updated = conn.execute(
-                """UPDATE paper_positions SET status='closed',
-                   exit_reference_price=%s, exit_fill_price=%s, exit_fee_usd=%s,
-                   gross_pnl_usd=%s, net_pnl_usd=%s, closed_at=now()
-                   WHERE id=%s RETURNING *""",
-                (reference, fill, exit_fee, gross, net, position_id),
-            ).fetchone()
-            payload = {
-                "exit_reference_price": str(reference), "exit_fill_price": str(fill),
-                "exit_fee_usd": str(exit_fee), "gross_pnl_usd": str(gross),
-                "net_pnl_usd": str(net),
-            }
-            conn.execute(
-                "INSERT INTO paper_trade_events (position_id,event_type,payload) VALUES (%s,'position_closed',%s)",
-                (position_id, json.dumps(payload)),
-            )
-            return _serialize(updated)
-
+            "SELECT * FROM paper_positions WHERE id = %s FOR UPDATE",
+            (position_id,),
+        ).fetchone()
+        if not row:
+            raise LookupError("Paper position not found")
+        if row["status"] != "open":
+            raise ValueError("Paper position is already closed")
+        side = row["side"]
+        slip = Decimal("0.0005")
+        fee_rate = Decimal("0.00035")
+        reference = Decimal(str(exit_reference_price))
+        fill = reference * (Decimal("1") - slip if side == "long" else Decimal("1") + slip)
+        qty = Decimal(row["quantity"])
+        entry = Decimal(row["entry_fill_price"])
+        gross = qty * (fill - entry) if side == "long" else qty * (entry - fill)
+        exit_fee = qty * fill * fee_rate
+        net = gross - Decimal(row["entry_fee_usd"]) - exit_fee
+        updated = conn.execute(
+            """UPDATE paper_positions SET status='closed',
+               exit_reference_price=%s, exit_fill_price=%s, exit_fee_usd=%s,
+               gross_pnl_usd=%s, net_pnl_usd=%s, closed_at=now()
+               WHERE id=%s RETURNING *""",
+            (reference, fill, exit_fee, gross, net, position_id),
+        ).fetchone()
+        payload = {
+            "exit_reference_price": str(reference), "exit_fill_price": str(fill),
+            "exit_fee_usd": str(exit_fee), "gross_pnl_usd": str(gross),
+            "net_pnl_usd": str(net),
+        }
+        conn.execute(
+            "INSERT INTO paper_trade_events (position_id,event_type,payload) VALUES (%s,'position_closed',%s)",
+            (position_id, json.dumps(payload)),
+        )
+        return _serialize(updated)
 
 def list_positions(status: str | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
