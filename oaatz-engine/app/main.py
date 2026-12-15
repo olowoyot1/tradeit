@@ -1,7 +1,7 @@
 import asyncio
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -228,9 +228,8 @@ async def scanner_status():
 
 
 @app.post('/cron/market-scan')
-async def cron_market_scan(authorization: str | None = None):
+async def cron_market_scan(authorization: str | None = Header(default=None)):
     import os
-    from fastapi import Request
     secret = os.getenv("CRON_SECRET")
     if not secret:
         raise HTTPException(status_code=503, detail="CRON_SECRET must be configured before scheduled scans can run")
