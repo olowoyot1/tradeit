@@ -4,7 +4,9 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, prepare_open
 from app.paper import PaperTradeRequest, simulate_round_trip
+from app import persistence
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -16,7 +18,7 @@ class Settings(BaseSettings):
 settings = Settings()
 if 'api.hyperliquid-testnet.xyz' not in settings.hyperliquid_base_url:
     raise RuntimeError('This development service is restricted to Hyperliquid testnet.')
-app = FastAPI(title='OAATZ Read-only Hyperliquid Testnet API', version='0.1.0')
+app = FastAPI(title='OAATZ Read-only Hyperliquid Testnet API', version='0.2.0')
 
 async def info(payload):
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
@@ -96,11 +98,58 @@ async def markets(eligible_only: bool = False):
     except Exception as exc:
         raise HTTPException(status_code=502, detail='Hyperliquid testnet market-data request failed: ' + str(exc)) from exc
 
-
-
 @app.post('/paper/simulate')
 async def paper_simulate(request: PaperTradeRequest):
     try:
         return simulate_round_trip(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.post('/paper/positions')
+async def paper_open(request: OpenPaperPositionRequest):
+    try:
+        data = prepare_open(request)
+        result = persistence.open_position(data)
+        return {**result, "mode": "paper", "live_execution_enabled": False, "orders_placed": 0}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        if "DATABASE_URL" in str(exc):
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="Paper ledger operation failed") from exc
+
+@app.get('/paper/positions')
+async def paper_positions(status: str | None = None):
+    if status not in (None, "open", "closed"):
+        raise HTTPException(status_code=422, detail="status must be open or closed")
+    try:
+        return {"positions": persistence.list_positions(status), "live_execution_enabled": False}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Paper ledger read failed") from exc
+
+@app.post('/paper/positions/{position_id}/close')
+async def paper_close(position_id: str, request: ClosePaperPositionRequest):
+    try:
+        result = persistence.close_position(position_id, request.exit_price)
+        return {**result, "mode": "paper", "live_execution_enabled": False, "orders_placed": 0}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Paper ledger operation failed") from exc
+
+@app.get('/paper/positions/{position_id}/events')
+async def paper_events(position_id: str):
+    try:
+        return {"events": persistence.list_events(position_id)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Paper event journal read failed") from exc
