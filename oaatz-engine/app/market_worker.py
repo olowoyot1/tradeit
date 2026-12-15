@@ -10,8 +10,8 @@ from psycopg.types.json import Jsonb
 
 from app.main import info, number, settings
 
-INTERVAL = max(30, int(os.getenv("MARKET_SCAN_INTERVAL_SECONDS", "60")))
-CONCURRENCY = max(1, min(4, int(os.getenv("MARKET_SCAN_CONCURRENCY", "4"))))
+INTERVAL = max(60, int(os.getenv("MARKET_SCAN_INTERVAL_SECONDS", "300")))
+REQUEST_SPACING = max(0.25, float(os.getenv("MARKET_SCAN_REQUEST_SPACING_SECONDS", "0.5")))
 
 
 def database_url() -> str:
@@ -29,12 +29,10 @@ async def scan_once() -> dict:
         if isinstance(dex, dict) and dex.get("name") and dex["name"] not in dex_names:
             dex_names.append(dex["name"])
 
-    semaphore = asyncio.Semaphore(CONCURRENCY)
     errors: list[dict] = []
 
     async def scan_dex(dex: str) -> list[dict]:
-        async with semaphore:
-            payload = {"type": "metaAndAssetCtxs"}
+        payload = {"type": "metaAndAssetCtxs"}
             if dex:
                 payload["dex"] = dex
             response = await info(payload)
@@ -81,8 +79,10 @@ async def scan_once() -> dict:
             errors.append({"dex": dex or "native", "error": str(exc)[:300]})
             return []
 
-    batches = await asyncio.gather(*(guarded(dex) for dex in dex_names))
-    rows = [row for batch in batches for row in batch]
+    rows = []
+    for dex in dex_names:
+        rows.extend(await guarded(dex))
+        await asyncio.sleep(REQUEST_SPACING)
     completed = datetime.now(timezone.utc)
     status = "success" if not errors else ("partial" if rows else "failed")
 
