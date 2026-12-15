@@ -11,7 +11,9 @@ def generate_research_signals(markets: list[dict], limit: int = 50) -> list[dict
         previous = market.get("previous_day_price")
         volume = market.get("daily_notional_volume_usd")
         funding = market.get("funding_rate")
-        if not all(isinstance(value, (int, float)) for value in (price, previous, volume, funding)):
+        try:
+            price, previous, volume, funding = map(float, (price, previous, volume, funding))
+        except (TypeError, ValueError):
             continue
         if price <= 0 or previous <= 0 or volume < 1_000_000:
             continue
