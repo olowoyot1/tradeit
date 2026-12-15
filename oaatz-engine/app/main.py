@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, prepare_open
 from app.paper import PaperTradeRequest, simulate_round_trip
+from app.signals import generate_research_signals
 from app import persistence, market_store
 
 class Settings(BaseSettings):
@@ -137,6 +138,26 @@ async def market_snapshot():
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Cached market snapshot read failed") from exc
+
+@app.get('/research/signals')
+async def research_signals(limit: int = 50):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    try:
+        snapshot = market_store.latest_snapshot()
+        signals = generate_research_signals(snapshot.get("markets", []), limit=limit)
+        return {
+            "generated_by": "transparent_rule_engine_v1",
+            "signal_count": len(signals),
+            "signals": signals,
+            "research_only": True,
+            "auto_trade_enabled": False,
+            "live_execution_enabled": False,
+        }
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Research signal generation failed") from exc
 
 @app.post('/paper/simulate')
 async def paper_simulate(request: PaperTradeRequest):
