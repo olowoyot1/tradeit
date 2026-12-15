@@ -83,3 +83,9 @@ def test_market_scan_rejects_mismatched_universe_and_contexts(monkeypatch):
         asyncio.run(main.markets())
     assert exc.value.status_code == 502
     assert "Market/context count mismatch" in exc.value.detail
+
+
+def test_full_universe_scan_is_worker_only():
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(main.markets(dex="all"))
+    assert exc.value.status_code == 503
