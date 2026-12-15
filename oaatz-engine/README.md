@@ -102,8 +102,8 @@ Required environment:
 - `HYPERLIQUID_BASE_URL=https://api.hyperliquid-testnet.xyz`
 
 Optional:
-- `MARKET_SCAN_INTERVAL_SECONDS=60` (minimum 30)
-- `MARKET_SCAN_CONCURRENCY=4` (bounded to 1–4)
+- `MARKET_SCAN_INTERVAL_SECONDS=300` (minimum 60)
+- `MARKET_SCAN_REQUEST_SPACING_SECONDS=0.5` (minimum 0.25; slows the full-universe scan to reduce exchange rate limits)
 
 The worker only reads public Hyperliquid testnet market metadata and writes snapshots. It contains no wallet, order, signing, or withdrawal functionality. The worker must be deployed separately; Vercel serverless functions are not an always-on worker.
 
@@ -112,5 +112,5 @@ The worker only reads public Hyperliquid testnet market metadata and writes snap
 - Dashboard and API are testnet/read-only.
 - Paper-trade routes require migration 001 and `DATABASE_URL`.
 - Cached market snapshots require migration 002 and a running worker.
-- Direct `/markets` scans all discovered DEXs with bounded concurrency and may take longer than a cached snapshot.
+- Direct `/markets` reads one DEX per request (native by default; pass `?dex=DEX_NAME` for a HIP-3 DEX). Full-universe discovery is performed sequentially by the persistent worker to avoid exchange rate limits. `?dex=all` is intentionally rejected on the serverless API.
 - No live order execution, wallet signing, or withdrawals are implemented.
