@@ -26,14 +26,17 @@ def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypatch):
         ]
 
     monkeypatch.setattr(main, "info", fake_info)
-    result = asyncio.run(main.markets())
+    native = asyncio.run(main.markets(dex="native"))
+    hip3 = asyncio.run(main.markets(dex="xyz"))
 
-    assert result["market_count"] == 2
-    assert [row["coin"] for row in result["markets"]] == ["BTC", "xyz:TSLA"]
-    assert result["markets"][0]["eligible_for_research"] is True
-    assert result["markets"][1]["eligible_for_research"] is False
-    assert len([call for call in calls if call["type"] == "metaAndAssetCtxs"]) == 2
-    assert result["live_execution_enabled"] is False
+    assert native["market_count"] == 1
+    assert native["markets"][0]["coin"] == "BTC"
+    assert native["markets"][0]["eligible_for_research"] is True
+    assert hip3["market_count"] == 1
+    assert hip3["markets"][0]["coin"] == "xyz:TSLA"
+    assert hip3["markets"][0]["eligible_for_research"] is False
+    assert {"type": "metaAndAssetCtxs", "dex": "xyz"} in calls
+    assert native["live_execution_enabled"] is False
 
 
 def test_eligible_only_filters_low_volume_market(monkeypatch):
