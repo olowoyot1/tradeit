@@ -119,3 +119,24 @@ The worker only reads public Hyperliquid testnet market metadata and writes snap
 ### Research signal baseline
 
 `GET /research/signals` produces transparent, rule-based momentum watch candidates from the latest persisted market snapshot. It uses the 24-hour price move, notional volume, and funding rate to rank candidates. This is a research baseline, not an LLM-generated forecast or a trade recommendation. Signals are always `research_only`; `auto_trade_enabled` and live execution remain false. An AI model, historical candle features, human approval queue, and paper auto-execution have not been connected yet.
+
+
+## Render always-on market worker
+
+The repository includes a Render Blueprint at the repository root (`render.yaml`). It provisions a separate background worker using the same resumable scanner and Neon tables as the Vercel API. This avoids the legacy one-shot scanner path and prevents the worker from writing to obsolete table names.
+
+### Deploy
+
+1. In Render, create a Blueprint from this GitHub repository and select the root `render.yaml`.
+2. Set the worker's `DATABASE_URL` to the same Neon connection string used by the Vercel API. Use the Neon pooled connection string if required by your connection limits. Do not put the value in GitHub or chat.
+3. Keep `HYPERLIQUID_BASE_URL` set to `https://api.hyperliquid-testnet.xyz`.
+4. Deploy the background worker. The service starts with `python -m app.market_worker`.
+5. Verify the Render logs show `worker_started` followed by `market_scan_batch` events. Then verify `/scanner/status` advances and `/market-snapshot` returns saved markets.
+
+The worker processes 12 DEXs per batch, waits approximately 10 seconds between batches, and resumes from the Neon checkpoint. A full pass over roughly 296 DEX entries therefore takes several minutes, depending on API response time and retries. The dashboard polls the API every 15 seconds and displays scanner progress.
+
+The Render background worker uses a paid Starter instance; Render does not provide an always-on background worker on its free web-service tier. Confirm the current price in Render before deploying. This worker remains testnet/read-only and has no exchange order, wallet signing, or withdrawal functionality.
+
+### Important distinction
+
+The dashboard's 15-second refresh is not a promise of tick-by-tick prices. This stage continuously refreshes full-universe market snapshots in batches. A separate WebSocket market-data stream and persisted live-price layer are a later optimization; they should be added only after validating HIP-3 subscription coverage and database write volume.
