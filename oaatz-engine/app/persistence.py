@@ -62,9 +62,8 @@ def open_position(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def close_position(position_id: str, exit_reference_price: float) -> dict[str, Any]:
-    with connect() as conn:
-        with conn.transaction():
-            row = conn.execute(
+    with connect() as conn, conn.transaction():
+        row = conn.execute(
                 "SELECT * FROM paper_positions WHERE id = %s FOR UPDATE",
                 (position_id,),
             ).fetchone()
