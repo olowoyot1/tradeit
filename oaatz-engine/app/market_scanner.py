@@ -12,9 +12,9 @@ from psycopg.rows import dict_row
 BASE_URL = os.getenv("HYPERLIQUID_BASE_URL", "https://api.hyperliquid-testnet.xyz").rstrip("/")
 if "api.hyperliquid-testnet.xyz" not in BASE_URL:
     raise RuntimeError("Market scanner is restricted to Hyperliquid testnet.")
-BATCH_SIZE = max(1, min(int(os.getenv("MARKET_SCAN_BATCH_SIZE", "8")), 12))
+BATCH_SIZE = max(1, min(int(os.getenv("MARKET_SCAN_BATCH_SIZE", "12")), 12))
 REQUEST_SPACING = max(0.25, float(os.getenv("MARKET_SCAN_REQUEST_SPACING_SECONDS", "0.35")))
-TIMEOUT = min(max(float(os.getenv("HTTP_TIMEOUT_SECONDS", "10")), 3), 20)
+TIMEOUT = min(max(float(os.getenv("HTTP_TIMEOUT_SECONDS", "4")), 2), 4)
 
 
 def db():
