@@ -40,6 +40,7 @@ def is_retryable_request_error(exc: Exception) -> bool:
 async def info(client: httpx.AsyncClient, payload: dict[str, Any]):
     """Fetch Hyperliquid info with bounded retries for transient network/API failures."""
     for attempt in range(MAX_REQUEST_ATTEMPTS):
+        response = None
         try:
             response = await client.post(BASE_URL + "/info", json=payload)
             response.raise_for_status()
@@ -47,7 +48,7 @@ async def info(client: httpx.AsyncClient, payload: dict[str, Any]):
         except Exception as exc:
             if not is_retryable_request_error(exc) or attempt + 1 >= MAX_REQUEST_ATTEMPTS:
                 raise
-            retry_after = response.headers.get("Retry-After") if "response" in locals() else None
+            retry_after = response.headers.get("Retry-After") if response is not None else None
             try:
                 delay = min(float(retry_after), 10.0) if retry_after else RETRY_BASE_SECONDS * (2 ** attempt)
             except ValueError:
