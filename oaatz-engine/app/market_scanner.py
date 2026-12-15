@@ -103,7 +103,7 @@ async def run_batch() -> dict:
                 """INSERT INTO oaatz_market_scan_state (id, run_id, dex_names, next_index, status)
                    VALUES (1, %s, %s, 0, 'running')
                    ON CONFLICT (id) DO UPDATE SET run_id=EXCLUDED.run_id,
-                   dex_names=EXCLUDED.dex_names, next_index=0, status='running'""",
+                   dex_names=EXCLUDED.dex_names, next_index=0, status='running', errors='[]'::jsonb, updated_at=now()""",
                 (run["id"], json.dumps(names)),
             )
             conn.commit()
