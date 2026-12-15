@@ -45,7 +45,8 @@ def simulate_round_trip(request: PaperTradeRequest) -> dict:
     stop_distance = abs(entry - stop)
     quantity_by_risk = risk_budget / stop_distance
     max_notional = request.equity_usd * MAX_LEVERAGE
-    quantity_by_leverage = max_notional / entry
+    adverse_entry_price = entry * (1 + SLIPPAGE_RATE if is_long else 1 - SLIPPAGE_RATE)
+    quantity_by_leverage = max_notional / adverse_entry_price
     quantity = min(quantity_by_risk, quantity_by_leverage)
     actual_stop_risk = quantity * stop_distance
 
