@@ -10,6 +10,7 @@ from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, p
 from app.paper import PaperTradeRequest, simulate_round_trip
 from app.signals import generate_research_signals
 from app import persistence, market_store
+from app.market_scanner import run_batch
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -214,3 +215,31 @@ async def paper_events(position_id: str):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Paper event journal read failed") from exc
+
+
+@app.get('/scanner/status')
+async def scanner_status():
+    try:
+        return market_store.scanner_status()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Scanner status read failed") from exc
+
+
+@app.post('/cron/market-scan')
+async def cron_market_scan(authorization: str | None = None):
+    import os
+    from fastapi import Request
+    secret = os.getenv("CRON_SECRET")
+    if not secret:
+        raise HTTPException(status_code=503, detail="CRON_SECRET must be configured before scheduled scans can run")
+    # Vercel Cron sends Authorization: Bearer <CRON_SECRET>.
+    if authorization != f"Bearer {secret}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        return await run_batch()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Market scan batch failed") from exc
