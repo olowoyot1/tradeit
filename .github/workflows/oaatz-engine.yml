@@ -1,0 +1,31 @@
+name: OAATZ engine checks
+
+on:
+  push:
+    paths:
+      - "oaatz-engine/**"
+      - ".github/workflows/oaatz-engine.yml"
+  pull_request:
+    paths:
+      - "oaatz-engine/**"
+      - ".github/workflows/oaatz-engine.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oaatz-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: oaatz-engine/pyproject.toml
+      - name: Install engine and development tools
+        run: python -m pip install -e ".[dev]"
+      - name: Run tests
+        run: pytest -q
+      - name: Lint
+        run: ruff check .
