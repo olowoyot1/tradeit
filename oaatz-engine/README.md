@@ -65,7 +65,7 @@ These checks do not validate an AI strategy or guarantee future trading performa
 
 ## Vercel deployment
 
-The Vercel project root directory is `oaatz-engine`. The FastAPI serverless entry point is `api/index.py`, which exports the application from `app.main`.
+The Vercel project root directory is `oaatz-engine` (configured in Vercel project settings). The FastAPI serverless entry point is `api/index.py`, which exports the application from `app.main`.
 
 The project is pinned to Python 3.12 for Vercel builds. Configure `DATABASE_URL` in Vercel Project Settings before using persistent paper-position routes. Without it, those routes intentionally return HTTP 503; read-only market-data and health routes remain available.
 
