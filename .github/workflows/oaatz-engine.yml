@@ -29,3 +29,5 @@ jobs:
         run: pytest -q
       - name: Lint
         run: ruff check .
+      - name: Read-only Hyperliquid testnet smoke test
+        run: python scripts/testnet_smoke.py
