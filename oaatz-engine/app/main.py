@@ -4,6 +4,8 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.paper import PaperTradeRequest, simulate_round_trip
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
     hyperliquid_base_url: str = 'https://api.hyperliquid-testnet.xyz'
@@ -93,3 +95,12 @@ async def markets(eligible_only: bool = False):
         return {'environment':'hyperliquid-testnet','read_only':True,'live_execution_enabled':False,'market_count':len(rows),'markets':rows}
     except Exception as exc:
         raise HTTPException(status_code=502, detail='Hyperliquid testnet market-data request failed: ' + str(exc)) from exc
+
+
+
+@app.post('/paper/simulate')
+async def paper_simulate(request: PaperTradeRequest):
+    try:
+        return simulate_round_trip(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
