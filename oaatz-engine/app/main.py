@@ -1,5 +1,5 @@
-import httpx
 from fastapi import FastAPI, HTTPException
+import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -44,12 +44,21 @@ async def markets(eligible_only: bool = False):
                 dex_names.append(dex['name'])
         rows = []
         for dex in dex_names:
-            result = await info({'type':'metaAndAssetCtxs','dex':dex})
+            payload = {'type': 'metaAndAssetCtxs'}
+            if dex:
+                payload['dex'] = dex
+            result = await info(payload)
             if not isinstance(result, list) or len(result) != 2:
                 continue
             meta, contexts = result
-            universe = meta.get('universe', []) if isinstance(meta, dict) else []
+            if not isinstance(meta, dict) or not isinstance(meta.get('universe'), list) or not isinstance(contexts, list):
+                raise ValueError(f'Unexpected market-data structure for DEX {dex or "native"}')
+            universe = meta['universe']
+            if len(universe) != len(contexts):
+                raise ValueError(f'Market/context count mismatch for DEX {dex or "native"}')
             for asset, ctx in zip(universe, contexts):
+                if not isinstance(asset, dict) or not isinstance(ctx, dict):
+                    raise ValueError(f'Invalid market row for DEX {dex or "native"}')
                 price = number(ctx.get('markPx')) or number(ctx.get('midPx'))
                 volume = number(ctx.get('dayNtlVlm'))
                 funding = number(ctx.get('funding'))
