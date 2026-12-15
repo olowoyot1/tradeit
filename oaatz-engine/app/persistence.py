@@ -5,6 +5,7 @@ No exchange order/signing methods exist in this module.
 import json
 import os
 from decimal import Decimal
+from uuid import UUID
 from typing import Any
 
 import psycopg
@@ -132,6 +133,8 @@ def _serialize(value: Any) -> Any:
         return [_serialize(item) for item in value]
     if isinstance(value, Decimal):
         return float(value)
+    if isinstance(value, UUID):
+        return str(value)
     if hasattr(value, "isoformat"):
         return value.isoformat()
     return value
