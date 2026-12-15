@@ -1,11 +1,11 @@
+import asyncio
 import pytest
 from fastapi import HTTPException
 
 from app import main
 
 
-@pytest.mark.asyncio
-async def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypatch):
+def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypatch):
     calls = []
 
     async def fake_info(payload):
@@ -25,7 +25,7 @@ async def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypa
         ]
 
     monkeypatch.setattr(main, "info", fake_info)
-    result = await main.markets()
+    result = asyncio.run(main.markets())
 
     assert result["market_count"] == 2
     assert [row["coin"] for row in result["markets"]] == ["BTC", "xyz:TSLA"]
@@ -35,8 +35,7 @@ async def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypa
     assert result["live_execution_enabled"] is False
 
 
-@pytest.mark.asyncio
-async def test_eligible_only_filters_low_volume_market(monkeypatch):
+def test_eligible_only_filters_low_volume_market(monkeypatch):
     async def fake_info(payload):
         if payload["type"] == "perpDexs":
             return [None]
@@ -49,18 +48,17 @@ async def test_eligible_only_filters_low_volume_market(monkeypatch):
         ]
 
     monkeypatch.setattr(main, "info", fake_info)
-    result = await main.markets(eligible_only=True)
+    result = asyncio.run(main.markets(eligible_only=True))
     assert result["market_count"] == 1
     assert result["markets"][0]["coin"] == "BTC"
 
 
-@pytest.mark.asyncio
-async def test_market_scan_returns_502_on_upstream_failure(monkeypatch):
+def test_market_scan_returns_502_on_upstream_failure(monkeypatch):
     async def fake_info(payload):
         raise RuntimeError("upstream unavailable")
 
     monkeypatch.setattr(main, "info", fake_info)
     with pytest.raises(HTTPException) as exc:
-        await main.markets()
+        asyncio.run(main.markets())
     assert exc.value.status_code == 502
     assert "market-data request failed" in exc.value.detail
