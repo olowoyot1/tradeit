@@ -13,6 +13,10 @@
     {
       "path": "/cron/market-scan",
       "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/cron/market-scan",
+      "schedule": "0 17 * * *"
     }
   ]
 }
