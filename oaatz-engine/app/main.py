@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,9 +18,26 @@ app = FastAPI(title='OAATZ Read-only Hyperliquid Testnet API', version='0.1.0')
 
 async def info(payload):
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
-        response = await client.post(settings.hyperliquid_base_url.rstrip('/') + '/info', json=payload)
-        response.raise_for_status()
-        return response.json()
+        for attempt in range(4):
+            try:
+                response = await client.post(
+                    settings.hyperliquid_base_url.rstrip('/') + '/info',
+                    json=payload,
+                )
+                if response.status_code == 429 or response.status_code in {500, 502, 503, 504}:
+                    if attempt == 3:
+                        response.raise_for_status()
+                    retry_after = response.headers.get('Retry-After')
+                    delay = float(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt
+                    await asyncio.sleep(min(delay, 10))
+                    continue
+                response.raise_for_status()
+                return response.json()
+            except httpx.RequestError:
+                if attempt == 3:
+                    raise
+                await asyncio.sleep(2 ** attempt)
+    raise RuntimeError('Hyperliquid request retries exhausted')
 
 def number(value):
     try:
