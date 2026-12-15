@@ -140,3 +140,17 @@ The Render background worker uses a paid Starter instance; Render does not provi
 ### Important distinction
 
 The dashboard's 15-second refresh is not a promise of tick-by-tick prices. This stage continuously refreshes full-universe market snapshots in batches. A separate WebSocket market-data stream and persisted live-price layer are a later optimization; they should be added only after validating HIP-3 subscription coverage and database write volume.
+
+
+## Free local worker testing (Windows)
+
+You can run the continuous scanner on your own Windows PC at no hosting cost while keeping the dashboard/API on Vercel and snapshots in Neon.
+
+1. Clone the repository and open PowerShell.
+2. Enter the engine folder: `cd tradeit\oaatz-engine`.
+3. Run `Set-ExecutionPolicy -Scope Process Bypass` for this PowerShell window only, then run `.\run-local-worker.ps1`.
+4. On first run, the script creates `.env.local` from `.env.local.example` and opens it in Notepad. Paste your Neon pooled PostgreSQL connection string after `DATABASE_URL=`, save, and close Notepad. Do not share this value or commit `.env.local`.
+5. Run `.\run-local-worker.ps1` again. It creates a Python virtual environment, installs the engine, validates the testnet-only endpoint, and starts the scanner.
+6. Keep the PowerShell window and PC awake during the scan. Press Ctrl+C to stop; progress is checkpointed in Neon and can resume when restarted.
+
+The worker processes up to 12 DEX entries per batch and waits 10 seconds between batches by default. It only reads Hyperliquid testnet public market data and writes market snapshots to Neon. It does not place orders, sign transactions, or withdraw funds. A local worker stops when the PC sleeps, loses connectivity, or the process is closed. No Render service is required for this free test setup.

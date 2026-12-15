@@ -35,7 +35,7 @@ async def main() -> None:
             }, default=str), flush=True)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - keep worker alive after transient failures
             # Keep the process alive through transient database/network errors.
             print(json.dumps({
                 "event": "market_scan_batch_error",
