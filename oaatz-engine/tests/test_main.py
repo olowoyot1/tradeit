@@ -13,7 +13,7 @@ def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypatch):
         calls.append(payload)
         if payload["type"] == "perpDexs":
             return [None, {"name": "xyz"}, {"name": "xyz"}]
-        if payload["dex"] == "":
+        if payload.get("dex", "") == "":
             return [
                 {"universe": [{"name": "BTC", "szDecimals": 5, "maxLeverage": 50}]},
                 [{"markPx": "100", "midPx": "99", "dayNtlVlm": "5000000",
@@ -63,3 +63,20 @@ def test_market_scan_returns_502_on_upstream_failure(monkeypatch):
         asyncio.run(main.markets())
     assert exc.value.status_code == 502
     assert "market-data request failed" in exc.value.detail
+
+
+
+def test_market_scan_rejects_mismatched_universe_and_contexts(monkeypatch):
+    async def fake_info(payload):
+        if payload["type"] == "perpDexs":
+            return [None]
+        return [
+            {"universe": [{"name": "BTC"}, {"name": "ETH"}]},
+            [{"markPx": "100", "dayNtlVlm": "5000000", "funding": "0.0001"}],
+        ]
+
+    monkeypatch.setattr(main, "info", fake_info)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(main.markets())
+    assert exc.value.status_code == 502
+    assert "Market/context count mismatch" in exc.value.detail
