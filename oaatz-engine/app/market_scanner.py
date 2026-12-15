@@ -24,10 +24,36 @@ def db():
     return psycopg.connect(url, row_factory=dict_row)
 
 
+MAX_REQUEST_ATTEMPTS = max(1, min(int(os.getenv("MARKET_SCAN_MAX_REQUEST_ATTEMPTS", "4")), 6))
+RETRY_BASE_SECONDS = max(0.25, min(float(os.getenv("MARKET_SCAN_RETRY_BASE_SECONDS", "0.75")), 5.0))
+
+
+def is_retryable_request_error(exc: Exception) -> bool:
+    """Retry transient network failures and temporary upstream HTTP responses only."""
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+        return True
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {
+        408, 425, 429, 500, 502, 503, 504,
+    }
+
+
 async def info(client: httpx.AsyncClient, payload: dict[str, Any]):
-    response = await client.post(BASE_URL + "/info", json=payload)
-    response.raise_for_status()
-    return response.json()
+    """Fetch Hyperliquid info with bounded retries for transient network/API failures."""
+    for attempt in range(MAX_REQUEST_ATTEMPTS):
+        response = None
+        try:
+            response = await client.post(BASE_URL + "/info", json=payload)
+            response.raise_for_status()
+            return response.json()
+        except Exception as exc:
+            if not is_retryable_request_error(exc) or attempt + 1 >= MAX_REQUEST_ATTEMPTS:
+                raise
+            retry_after = response.headers.get("Retry-After") if response is not None else None
+            try:
+                delay = min(float(retry_after), 10.0) if retry_after else RETRY_BASE_SECONDS * (2 ** attempt)
+            except ValueError:
+                delay = RETRY_BASE_SECONDS * (2 ** attempt)
+            await asyncio.sleep(delay)
 
 
 def dex_names(value: Any) -> list[str]:
@@ -148,7 +174,7 @@ async def run_batch() -> dict:
                             )
                     market_count += len(rows)
                 except Exception as exc:  # noqa: BLE001 - record a per-DEX failure and continue the scan
-                    errors.append({"dex": dex or "native", "error": str(exc)[:500]})
+                    errors.append({"dex": dex or "native", "error": f"{type(exc).__name__}: {exc}"[:500]})
                 if index + 1 < end:
                     await asyncio.sleep(REQUEST_SPACING)
         next_index = end
