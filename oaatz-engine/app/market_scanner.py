@@ -32,7 +32,7 @@ async def info(client: httpx.AsyncClient, payload: dict[str, Any]):
 
 def dex_names(value: Any) -> list[str]:
     if not isinstance(value, list):
-        raise ValueError("Unexpected perpDexs response")
+        raise TypeError("Unexpected perpDexs response")
     names = [""]
     for item in value:
         if isinstance(item, dict) and isinstance(item.get("name"), str):
@@ -47,16 +47,16 @@ def market_rows(dex: str, result: Any) -> list[dict]:
         raise ValueError(f"Unexpected market response for {dex or 'native'}")
     meta, contexts = result
     if not isinstance(meta, dict) or not isinstance(meta.get("universe"), list) or not isinstance(contexts, list):
-        raise ValueError(f"Malformed market response for {dex or 'native'}")
+        raise TypeError(f"Malformed market response for {dex or 'native'}")
     if len(meta["universe"]) != len(contexts):
         raise ValueError(f"Market/context count mismatch for {dex or 'native'}")
     rows = []
     for asset, ctx in zip(meta["universe"], contexts):
         if not isinstance(asset, dict) or not isinstance(ctx, dict):
             continue
-        def num(key):
+        def num(key, context=ctx):
             try:
-                return float(ctx[key]) if ctx.get(key) is not None else None
+                return float(context[key]) if context.get(key) is not None else None
             except (TypeError, ValueError):
                 return None
         price = num("markPx") or num("midPx")
@@ -127,8 +127,7 @@ async def run_batch() -> dict:
                     if dex:
                         payload["dex"] = dex
                     rows = market_rows(dex, await info(client, payload))
-                    with conn.transaction():
-                        with conn.cursor() as cursor:
+                    with conn.transaction(), conn.cursor() as cursor:
                             cursor.executemany(
                                 """INSERT INTO oaatz_market_snapshots
                                    (run_id,dex,coin,mark_price,mid_price,previous_day_price,
@@ -148,7 +147,7 @@ async def run_batch() -> dict:
                                  for r in rows],
                             )
                     market_count += len(rows)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - record a per-DEX failure and continue the scan
                     errors.append({"dex": dex or "native", "error": str(exc)[:500]})
                 if index + 1 < end:
                     await asyncio.sleep(REQUEST_SPACING)
