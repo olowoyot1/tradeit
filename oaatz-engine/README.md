@@ -1,8 +1,8 @@
-# OAATZ AI Trading Desk — Testnet Data + Paper Simulator
+# OAATZ AI Trading Desk — Testnet Data + Paper Ledger
 
 ## Safety boundary
 
-This service reads public Hyperliquid testnet market data and simulates hypothetical trades. It has no wallet signing, order placement, withdrawals, or live execution code. The API explicitly reports `live_execution_enabled: false`.
+This service reads public Hyperliquid testnet market data and maintains a simulated paper-trading ledger in PostgreSQL. It has no wallet signing, order placement, withdrawals, or live execution code. The API explicitly reports `live_execution_enabled: false`.
 
 Do not expose this development API publicly without authentication and request controls. Never put wallet secrets or private keys in this project.
 
@@ -14,33 +14,34 @@ python -m pip install -e ".[dev]"
 uvicorn app.main:app --reload
 ```
 
-Useful routes:
+For persistent position and event routes, configure `DATABASE_URL` for a PostgreSQL database such as Neon, then apply the SQL migration:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_paper_ledger.sql
+```
+
+No database URL or credentials are stored in this repository. Without `DATABASE_URL`, market-data and one-shot simulation routes still work; persistent ledger routes return HTTP 503.
+
+## Routes
 
 - `GET /health` — service and safety status.
 - `GET /risk-policy` — configured risk limits.
 - `GET /markets` — native perpetuals plus discovered HIP-3 DEX markets.
 - `GET /markets?eligible_only=true` — markets passing current research data-quality filters.
 - `POST /paper/simulate` — deterministic hypothetical round-trip simulation; never submits an exchange order.
+- `POST /paper/positions` — open a persisted simulated position.
+- `GET /paper/positions?status=open` — list persisted positions (up to 500).
+- `POST /paper/positions/{id}/close` — close a simulated position at a supplied reference price.
+- `GET /paper/positions/{id}/events` — read the append-only position event journal.
 - `GET /docs` — interactive API documentation.
 
-## Paper simulation example
+## Position lifecycle
 
-```json
-{
-  "symbol": "BTC",
-  "side": "long",
-  "entry_price": 90000,
-  "stop_price": 89500,
-  "target_price": 91500,
-  "exit_price": 91000,
-  "equity_usd": 180,
-  "daily_realized_loss_usd": 0
-}
-```
+Opening requires a unique `client_trade_id`, market symbol, side, reference entry, stop, target, and equity. Sizing uses a 0.25% per-trade risk budget and a 2x maximum leverage cap, with adverse entry slippage and an estimated entry fee. The ledger checks today's realized losses plus open stop-risk exposure before accepting another position. The unique client ID prevents duplicate submissions.
 
-The simulator sizes positions using a 0.25% per-trade risk budget, caps leverage at 2x, enforces a 1% daily loss stop, and estimates adverse slippage and taker fees on both sides. The leverage cap is applied after entry slippage. A simulation response includes estimated quantity, notional, leverage, stop risk, fees, gross P&L, and net P&L.
+Closing applies adverse exit slippage and the estimated exit taker fee, then records gross and net P&L. Each lifecycle change appends an event to `paper_trade_events`; database triggers reject updates and deletes to that event table. Position rows are mutable only to transition from open to closed.
 
-The simulator currently performs a one-shot round-trip calculation. It does not maintain open positions, persist a trade journal, generate trade signals, or call an AI model. Results are estimates, not fills or performance claims.
+Risk policy: 0.25% risk per trade, 2x max leverage, 1% daily loss stop. Fee (0.00035 per side) and slippage (0.0005 per side) are modeling assumptions, not guaranteed exchange costs or fills. Open positions are not automatically stopped or targeted: this stage records manual simulated closes only.
 
 ## Market discovery
 
@@ -50,13 +51,13 @@ The default endpoint is `https://api.hyperliquid-testnet.xyz`. Startup rejects a
 
 ## Verification
 
-GitHub Actions runs the automated tests, Ruff lint checks, and a read-only connectivity smoke test. The latest verified smoke test discovered 295 HIP-3 DEX entries and 213 native market rows, and validated one sample HIP-3 DEX response. It placed zero orders and made zero withdrawals.
+GitHub Actions runs automated tests, Ruff lint checks, and a read-only connectivity smoke test. The latest previously verified smoke test discovered 295 HIP-3 DEX entries and 213 native market rows, and validated one sample HIP-3 DEX response. It placed zero orders and made zero withdrawals. The current lifecycle routes require a configured PostgreSQL database for integration testing.
 
-These checks confirm the testnet data interface and simulator logic; they do not validate an AI strategy or guarantee future trading performance.
+These checks do not validate an AI strategy or guarantee future trading performance.
 
 ## Next engineering stages
 
-1. Persist paper positions, fills, and an immutable event journal in PostgreSQL/Neon.
+1. Connect a Neon database and run the migration; add DB-backed integration tests.
 2. Add historical candles and deterministic replay/backtesting with fees and slippage.
 3. Add explainable AI research signals with market eligibility and risk gates.
 4. Add hybrid approval queues, alerts, monitoring, and a kill switch.
