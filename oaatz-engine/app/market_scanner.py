@@ -108,6 +108,10 @@ async def run_batch() -> dict:
             )
             conn.commit()
             state = conn.execute("SELECT * FROM oaatz_market_scan_state WHERE id=1 FOR UPDATE").fetchone()
+        # End the implicit read transaction before opening per-DEX write transactions.
+        # Otherwise nested transaction contexts become savepoints and conn.close()
+        # rolls back the entire batch, leaving next_index stuck at zero.
+        conn.commit()
         names = state["dex_names"]
         if isinstance(names, str):
             names = json.loads(names)
@@ -124,24 +128,25 @@ async def run_batch() -> dict:
                         payload["dex"] = dex
                     rows = market_rows(dex, await info(client, payload))
                     with conn.transaction():
-                        conn.executemany(
-                            """INSERT INTO oaatz_market_snapshots
-                               (run_id,dex,coin,mark_price,mid_price,previous_day_price,
-                                daily_notional_volume_usd,funding_rate,open_interest,
-                                eligible_for_research,eligibility_reasons)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                               ON CONFLICT (run_id,dex,coin) DO UPDATE SET
-                               mark_price=EXCLUDED.mark_price, mid_price=EXCLUDED.mid_price,
-                               previous_day_price=EXCLUDED.previous_day_price,
-                               daily_notional_volume_usd=EXCLUDED.daily_notional_volume_usd,
-                               funding_rate=EXCLUDED.funding_rate, open_interest=EXCLUDED.open_interest,
-                               eligible_for_research=EXCLUDED.eligible_for_research,
-                               eligibility_reasons=EXCLUDED.eligibility_reasons, scanned_at=now()""",
-                            [(state["run_id"], r["dex"], r["coin"], r["mark_price"], r["mid_price"],
-                              r["previous_day_price"], r["daily_notional_volume_usd"], r["funding_rate"],
-                              r["open_interest"], r["eligible_for_research"], json.dumps(r["eligibility_reasons"]))
-                             for r in rows],
-                        )
+                        with conn.cursor() as cursor:
+                            cursor.executemany(
+                                """INSERT INTO oaatz_market_snapshots
+                                   (run_id,dex,coin,mark_price,mid_price,previous_day_price,
+                                    daily_notional_volume_usd,funding_rate,open_interest,
+                                    eligible_for_research,eligibility_reasons)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                                   ON CONFLICT (run_id,dex,coin) DO UPDATE SET
+                                   mark_price=EXCLUDED.mark_price, mid_price=EXCLUDED.mid_price,
+                                   previous_day_price=EXCLUDED.previous_day_price,
+                                   daily_notional_volume_usd=EXCLUDED.daily_notional_volume_usd,
+                                   funding_rate=EXCLUDED.funding_rate, open_interest=EXCLUDED.open_interest,
+                                   eligible_for_research=EXCLUDED.eligible_for_research,
+                                   eligibility_reasons=EXCLUDED.eligibility_reasons, scanned_at=now()""",
+                                [(state["run_id"], r["dex"], r["coin"], r["mark_price"], r["mid_price"],
+                                  r["previous_day_price"], r["daily_notional_volume_usd"], r["funding_rate"],
+                                  r["open_interest"], r["eligible_for_research"], json.dumps(r["eligibility_reasons"]))
+                                 for r in rows],
+                            )
                     market_count += len(rows)
                 except Exception as exc:
                     errors.append({"dex": dex or "native", "error": str(exc)[:500]})
