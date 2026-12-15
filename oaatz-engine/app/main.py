@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, prepare_open
 from app.paper import PaperTradeRequest, simulate_round_trip
-from app import persistence
+from app import persistence, market_store
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -108,6 +108,15 @@ async def markets(eligible_only: bool = False):
         return {'environment':'hyperliquid-testnet','read_only':True,'live_execution_enabled':False,'dex_count':len(dex_names),'market_count':len(rows),'markets':rows}
     except Exception as exc:
         raise HTTPException(status_code=502, detail='Hyperliquid testnet market-data request failed: ' + str(exc)) from exc
+
+@app.get('/market-snapshot')
+async def market_snapshot():
+    try:
+        return market_store.latest_snapshot()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Cached market snapshot read failed") from exc
 
 @app.post('/paper/simulate')
 async def paper_simulate(request: PaperTradeRequest):
