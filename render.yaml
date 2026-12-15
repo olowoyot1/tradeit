@@ -1,0 +1,20 @@
+services:
+  - type: worker
+    name: oaatz-hyperliquid-market-worker
+    runtime: python
+    plan: starter
+    rootDir: oaatz-engine
+    buildCommand: pip install .
+    startCommand: python -m app.market_worker
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: HYPERLIQUID_BASE_URL
+        value: https://api.hyperliquid-testnet.xyz
+      - key: MARKET_SCAN_INTERVAL_SECONDS
+        value: "10"
+      - key: MARKET_SCAN_BATCH_SIZE
+        value: "12"
+      - key: MARKET_SCAN_REQUEST_SPACING_SECONDS
+        value: "0.35"
