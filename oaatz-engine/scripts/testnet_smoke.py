@@ -21,7 +21,7 @@ def post_info(payload: dict) -> object:
 def main() -> None:
     dex_rows = post_info({"type": "perpDexs"})
     if not isinstance(dex_rows, list):
-        raise RuntimeError("perpDexs did not return a list")
+        raise TypeError("perpDexs did not return a list")
 
     dex_names = []
     for row in dex_rows:
@@ -39,7 +39,7 @@ def main() -> None:
             raise RuntimeError(f"Unexpected metaAndAssetCtxs response for {label}")
         meta, contexts = result
         if not isinstance(meta, dict) or not isinstance(meta.get("universe"), list):
-            raise RuntimeError(f"Missing market universe for {label}")
+            raise TypeError(f"Missing market universe for {label}")
         if not isinstance(contexts, list) or len(meta["universe"]) != len(contexts):
             raise RuntimeError(f"Market/context mismatch for {label}")
         total_markets += len(contexts)
