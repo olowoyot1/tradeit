@@ -33,46 +33,46 @@ async def scan_once() -> dict:
 
     async def scan_dex(dex: str) -> list[dict]:
         payload = {"type": "metaAndAssetCtxs"}
-            if dex:
-                payload["dex"] = dex
-            response = await info(payload)
-            if not isinstance(response, list) or len(response) != 2:
-                raise ValueError("Unexpected market-data response")
-            meta, contexts = response
-            universe = meta.get("universe") if isinstance(meta, dict) else None
-            if not isinstance(universe, list) or not isinstance(contexts, list) or len(universe) != len(contexts):
-                raise ValueError("Market universe/context mismatch")
-            output = []
-            for asset, ctx in zip(universe, contexts):
-                if not isinstance(asset, dict) or not isinstance(ctx, dict) or not asset.get("name"):
-                    continue
-                price = number(ctx.get("markPx")) or number(ctx.get("midPx"))
-                volume = number(ctx.get("dayNtlVlm"))
-                funding = number(ctx.get("funding"))
-                reasons = []
-                if price is None or price <= 0:
-                    reasons.append("missing_or_invalid_price")
-                if volume is None or volume < settings.min_daily_notional_volume_usd:
-                    reasons.append("daily_volume_below_threshold")
-                if funding is None:
-                    reasons.append("funding_unavailable")
-                elif abs(funding) > settings.max_abs_funding_rate:
-                    reasons.append("funding_outside_threshold")
-                output.append({
-                    "dex": dex or "native",
-                    "coin": asset["name"],
-                    "mark_price": number(ctx.get("markPx")),
-                    "mid_price": number(ctx.get("midPx")),
-                    "previous_day_price": number(ctx.get("prevDayPx")),
-                    "daily_notional_volume_usd": volume,
-                    "funding_rate": funding,
-                    "open_interest": number(ctx.get("openInterest")),
-                    "eligible_for_research": not reasons,
-                    "eligibility_reasons": Jsonb(reasons),
-                })
-            return output
+        if dex:
+            payload["dex"] = dex
+        response = await info(payload)
+        if not isinstance(response, list) or len(response) != 2:
+            raise ValueError("Unexpected market-data response")
+        meta, contexts = response
+        universe = meta.get("universe") if isinstance(meta, dict) else None
+        if not isinstance(universe, list) or not isinstance(contexts, list) or len(universe) != len(contexts):
+            raise ValueError("Market universe/context mismatch")
+        output = []
+        for asset, ctx in zip(universe, contexts):
+            if not isinstance(asset, dict) or not isinstance(ctx, dict) or not asset.get("name"):
+                continue
+            price = number(ctx.get("markPx")) or number(ctx.get("midPx"))
+            volume = number(ctx.get("dayNtlVlm"))
+            funding = number(ctx.get("funding"))
+            reasons = []
+            if price is None or price <= 0:
+                reasons.append("missing_or_invalid_price")
+            if volume is None or volume < settings.min_daily_notional_volume_usd:
+                reasons.append("daily_volume_below_threshold")
+            if funding is None:
+                reasons.append("funding_unavailable")
+            elif abs(funding) > settings.max_abs_funding_rate:
+                reasons.append("funding_outside_threshold")
+            output.append({
+                "dex": dex or "native",
+                "coin": asset["name"],
+                "mark_price": number(ctx.get("markPx")),
+                "mid_price": number(ctx.get("midPx")),
+                "previous_day_price": number(ctx.get("prevDayPx")),
+                "daily_notional_volume_usd": volume,
+                "funding_rate": funding,
+                "open_interest": number(ctx.get("openInterest")),
+                "eligible_for_research": not reasons,
+                "eligibility_reasons": Jsonb(reasons),
+            })
+        return output
 
-    async def guarded(dex: str):
+    async def guarded(dex: str) -> list[dict]:
         try:
             return await scan_dex(dex)
         except (httpx.HTTPError, RuntimeError, TypeError, ValueError) as exc:
@@ -83,9 +83,9 @@ async def scan_once() -> dict:
     for dex in dex_names:
         rows.extend(await guarded(dex))
         await asyncio.sleep(REQUEST_SPACING)
+
     completed = datetime.now(timezone.utc)
     status = "success" if not errors else ("partial" if rows else "failed")
-
     with psycopg.connect(database_url()) as conn, conn.cursor() as cur:
         cur.execute(
             """INSERT INTO market_scan_runs
