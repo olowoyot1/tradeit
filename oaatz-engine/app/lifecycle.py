@@ -28,8 +28,8 @@ def prepare_open(request: OpenPaperPositionRequest) -> dict:
     if not long_side and not request.target_price < request.entry_price < request.stop_price:
         raise ValueError("For a short, target < entry < stop is required")
     risk_budget = request.equity_usd * 0.0025
-    stop_distance = abs(request.entry_price - request.stop_price)
     adverse_entry = request.entry_price * (1 + SLIPPAGE_RATE if long_side else 1 - SLIPPAGE_RATE)
+    stop_distance = abs(adverse_entry - request.stop_price)
     qty_by_risk = risk_budget / stop_distance
     qty_by_leverage = request.equity_usd * MAX_LEVERAGE / adverse_entry
     quantity = min(qty_by_risk, qty_by_leverage)
