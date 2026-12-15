@@ -1,16 +1,10 @@
-"""Persistent read-only Hyperliquid testnet market scanner.
-
-Run as a separate always-on process:
-    python -m app.market_worker
-
-This process only calls public /info endpoints and writes market snapshots to Postgres.
-It has no wallet, signing, order, or withdrawal functionality.
-"""
+"""Persistent read-only Hyperliquid testnet market scanner."""
 import asyncio
 import json
 import os
 from datetime import datetime, timezone
 
+import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 
@@ -67,7 +61,8 @@ async def scan_once() -> dict:
                 elif abs(funding) > settings.max_abs_funding_rate:
                     reasons.append("funding_outside_threshold")
                 output.append({
-                    "dex": dex or "native", "coin": asset["name"],
+                    "dex": dex or "native",
+                    "coin": asset["name"],
                     "mark_price": number(ctx.get("markPx")),
                     "mid_price": number(ctx.get("midPx")),
                     "previous_day_price": number(ctx.get("prevDayPx")),
@@ -82,7 +77,7 @@ async def scan_once() -> dict:
     async def guarded(dex: str):
         try:
             return await scan_dex(dex)
-        except Exception as exc:
+        except (httpx.HTTPError, RuntimeError, TypeError, ValueError) as exc:
             errors.append({"dex": dex or "native", "error": str(exc)[:300]})
             return []
 
@@ -91,37 +86,34 @@ async def scan_once() -> dict:
     completed = datetime.now(timezone.utc)
     status = "success" if not errors else ("partial" if rows else "failed")
 
-    with psycopg.connect(database_url()) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """INSERT INTO market_scan_runs
-                   (started_at, completed_at, dex_count, market_count, status, errors)
-                   VALUES (%s, %s, %s, %s, %s, %s)""",
-                (started, completed, len(dex_names), len(rows), status, Jsonb(errors)),
+    with psycopg.connect(database_url()) as conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO market_scan_runs
+               (started_at, completed_at, dex_count, market_count, status, errors)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (started, completed, len(dex_names), len(rows), status, Jsonb(errors)),
+        )
+        if rows:
+            cur.executemany(
+                """INSERT INTO market_snapshots
+                   (dex, coin, mark_price, mid_price, previous_day_price,
+                    daily_notional_volume_usd, funding_rate, open_interest,
+                    eligible_for_research, eligibility_reasons, scanned_at)
+                   VALUES (%(dex)s, %(coin)s, %(mark_price)s, %(mid_price)s,
+                    %(previous_day_price)s, %(daily_notional_volume_usd)s,
+                    %(funding_rate)s, %(open_interest)s, %(eligible_for_research)s,
+                    %(eligibility_reasons)s, %(scanned_at)s)
+                   ON CONFLICT (dex, coin) DO UPDATE SET
+                    mark_price=EXCLUDED.mark_price, mid_price=EXCLUDED.mid_price,
+                    previous_day_price=EXCLUDED.previous_day_price,
+                    daily_notional_volume_usd=EXCLUDED.daily_notional_volume_usd,
+                    funding_rate=EXCLUDED.funding_rate, open_interest=EXCLUDED.open_interest,
+                    eligible_for_research=EXCLUDED.eligible_for_research,
+                    eligibility_reasons=EXCLUDED.eligibility_reasons,
+                    scanned_at=EXCLUDED.scanned_at""",
+                [{**row, "scanned_at": completed} for row in rows],
             )
-            if rows:
-                cur.executemany(
-                    """INSERT INTO market_snapshots
-                       (dex, coin, mark_price, mid_price, previous_day_price,
-                        daily_notional_volume_usd, funding_rate, open_interest,
-                        eligible_for_research, eligibility_reasons, scanned_at)
-                       VALUES (%(dex)s, %(coin)s, %(mark_price)s, %(mid_price)s,
-                        %(previous_day_price)s, %(daily_notional_volume_usd)s,
-                        %(funding_rate)s, %(open_interest)s, %(eligible_for_research)s,
-                        %(eligibility_reasons)s, %(scanned_at)s)
-                       ON CONFLICT (dex, coin) DO UPDATE SET
-                        mark_price=EXCLUDED.mark_price, mid_price=EXCLUDED.mid_price,
-                        previous_day_price=EXCLUDED.previous_day_price,
-                        daily_notional_volume_usd=EXCLUDED.daily_notional_volume_usd,
-                        funding_rate=EXCLUDED.funding_rate, open_interest=EXCLUDED.open_interest,
-                        eligible_for_research=EXCLUDED.eligible_for_research,
-                        eligibility_reasons=EXCLUDED.eligibility_reasons,
-                        scanned_at=EXCLUDED.scanned_at""",
-                    [{**row, "scanned_at": completed} for row in rows],
-                )
-                cur.execute(
-                    "DELETE FROM market_snapshots WHERE scanned_at < NOW() - INTERVAL '7 days'"
-                )
+            cur.execute("DELETE FROM market_snapshots WHERE scanned_at < NOW() - INTERVAL '7 days'")
     return {"status": status, "dex_count": len(dex_names), "market_count": len(rows), "errors": errors}
 
 
@@ -132,7 +124,7 @@ async def main() -> None:
         try:
             result = await scan_once()
             print(json.dumps({"event": "market_scan", **result}), flush=True)
-        except Exception as exc:
+        except (httpx.HTTPError, psycopg.Error, RuntimeError, TypeError, ValueError) as exc:
             print(json.dumps({"event": "market_scan_error", "error": str(exc)[:500]}), flush=True)
         await asyncio.sleep(INTERVAL)
 
