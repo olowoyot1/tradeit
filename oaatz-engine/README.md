@@ -114,3 +114,8 @@ The worker only reads public Hyperliquid testnet market metadata and writes snap
 - Cached market snapshots require migration 002 and a running worker.
 - Direct `/markets` reads one DEX per request (native by default; pass `?dex=DEX_NAME` for a HIP-3 DEX). Full-universe discovery is performed sequentially by the persistent worker to avoid exchange rate limits. `?dex=all` is intentionally rejected on the serverless API.
 - No live order execution, wallet signing, or withdrawals are implemented.
+
+
+### Research signal baseline
+
+`GET /research/signals` produces transparent, rule-based momentum watch candidates from the latest persisted market snapshot. It uses the 24-hour price move, notional volume, and funding rate to rank candidates. This is a research baseline, not an LLM-generated forecast or a trade recommendation. Signals are always `research_only`; `auto_trade_enabled` and live execution remain false. An AI model, historical candle features, human approval queue, and paper auto-execution have not been connected yet.
