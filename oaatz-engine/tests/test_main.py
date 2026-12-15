@@ -89,3 +89,26 @@ def test_full_universe_scan_is_worker_only():
     with pytest.raises(HTTPException) as exc:
         asyncio.run(main.markets(dex="all"))
     assert exc.value.status_code == 503
+
+
+def test_research_signals_use_cached_snapshot(monkeypatch):
+    monkeypatch.setattr(
+        main.market_store,
+        "latest_snapshot",
+        lambda: {
+            "markets": [{
+                "dex": "native",
+                "coin": "BTC",
+                "eligible_for_research": True,
+                "mark_price": 105,
+                "previous_day_price": 100,
+                "daily_notional_volume_usd": 20_000_000,
+                "funding_rate": -0.0001,
+            }]
+        },
+    )
+    result = asyncio.run(main.research_signals())
+    assert result["signal_count"] == 1
+    assert result["signals"][0]["direction"] == "long"
+    assert result["research_only"] is True
+    assert result["auto_trade_enabled"] is False
