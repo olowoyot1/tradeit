@@ -2,6 +2,8 @@ import asyncio
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, prepare_open
@@ -18,7 +20,11 @@ class Settings(BaseSettings):
 settings = Settings()
 if 'api.hyperliquid-testnet.xyz' not in settings.hyperliquid_base_url:
     raise RuntimeError('This development service is restricted to Hyperliquid testnet.')
-app = FastAPI(title='OAATZ Read-only Hyperliquid Testnet API', version='0.2.0')
+app = FastAPI(title='OAATZ AI Trading Desk API', version='0.3.0')
+
+@app.get('/', include_in_schema=False)
+async def dashboard():
+    return FileResponse(Path(__file__).with_name('dashboard.html'))
 
 async def info(payload):
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
@@ -65,36 +71,41 @@ async def markets(eligible_only: bool = False):
         for dex in dex_rows:
             if isinstance(dex, dict) and dex.get('name') and dex['name'] not in dex_names:
                 dex_names.append(dex['name'])
-        rows = []
-        for dex in dex_names:
-            payload = {'type': 'metaAndAssetCtxs'}
-            if dex:
-                payload['dex'] = dex
-            result = await info(payload)
-            if not isinstance(result, list) or len(result) != 2:
-                continue
-            meta, contexts = result
-            if not isinstance(meta, dict) or not isinstance(meta.get('universe'), list) or not isinstance(contexts, list):
-                raise TypeError(f'Unexpected market-data structure for DEX {dex or "native"}')
-            universe = meta['universe']
-            if len(universe) != len(contexts):
-                raise ValueError(f'Market/context count mismatch for DEX {dex or "native"}')
-            for asset, ctx in zip(universe, contexts):
-                if not isinstance(asset, dict) or not isinstance(ctx, dict):
-                    raise TypeError(f'Invalid market row for DEX {dex or "native"}')
-                price = number(ctx.get('markPx')) or number(ctx.get('midPx'))
-                volume = number(ctx.get('dayNtlVlm'))
-                funding = number(ctx.get('funding'))
-                reasons = []
-                if not asset.get('name'): reasons.append('missing_market_symbol')
-                if price is None or price <= 0: reasons.append('missing_or_invalid_price')
-                if volume is None or volume < settings.min_daily_notional_volume_usd: reasons.append('daily_volume_below_threshold')
-                if funding is None: reasons.append('funding_unavailable')
-                elif abs(funding) > settings.max_abs_funding_rate: reasons.append('funding_outside_threshold')
-                rows.append({'dex':dex or 'native','coin':asset.get('name'),'sz_decimals':asset.get('szDecimals'),'max_leverage':asset.get('maxLeverage'),'mark_price':number(ctx.get('markPx')),'mid_price':number(ctx.get('midPx')),'previous_day_price':number(ctx.get('prevDayPx')),'daily_notional_volume_usd':volume,'funding_rate':funding,'open_interest':number(ctx.get('openInterest')),'eligible_for_research':not reasons,'eligibility_reasons':reasons})
+        semaphore = asyncio.Semaphore(4)
+        async def fetch_dex(dex: str):
+            async with semaphore:
+                payload = {'type': 'metaAndAssetCtxs'}
+                if dex:
+                    payload['dex'] = dex
+                result = await info(payload)
+                if not isinstance(result, list) or len(result) != 2:
+                    raise TypeError(f'Unexpected market-data structure for DEX {dex or "native"}')
+                meta, contexts = result
+                if not isinstance(meta, dict) or not isinstance(meta.get('universe'), list) or not isinstance(contexts, list):
+                    raise TypeError(f'Unexpected market-data structure for DEX {dex or "native"}')
+                universe = meta['universe']
+                if len(universe) != len(contexts):
+                    raise ValueError(f'Market/context count mismatch for DEX {dex or "native"}')
+                result_rows = []
+                for asset, ctx in zip(universe, contexts):
+                    if not isinstance(asset, dict) or not isinstance(ctx, dict):
+                        raise TypeError(f'Invalid market row for DEX {dex or "native"}')
+                    price = number(ctx.get('markPx')) or number(ctx.get('midPx'))
+                    volume = number(ctx.get('dayNtlVlm'))
+                    funding = number(ctx.get('funding'))
+                    reasons = []
+                    if not asset.get('name'): reasons.append('missing_market_symbol')
+                    if price is None or price <= 0: reasons.append('missing_or_invalid_price')
+                    if volume is None or volume < settings.min_daily_notional_volume_usd: reasons.append('daily_volume_below_threshold')
+                    if funding is None: reasons.append('funding_unavailable')
+                    elif abs(funding) > settings.max_abs_funding_rate: reasons.append('funding_outside_threshold')
+                    result_rows.append({'dex':dex or 'native','coin':asset.get('name'),'sz_decimals':asset.get('szDecimals'),'max_leverage':asset.get('maxLeverage'),'mark_price':number(ctx.get('markPx')),'mid_price':number(ctx.get('midPx')),'previous_day_price':number(ctx.get('prevDayPx')),'daily_notional_volume_usd':volume,'funding_rate':funding,'open_interest':number(ctx.get('openInterest')),'eligible_for_research':not reasons,'eligibility_reasons':reasons})
+                return result_rows
+        results = await asyncio.gather(*(fetch_dex(dex) for dex in dex_names))
+        rows = [row for dex_result in results for row in dex_result]
         if eligible_only:
             rows = [row for row in rows if row['eligible_for_research']]
-        return {'environment':'hyperliquid-testnet','read_only':True,'live_execution_enabled':False,'market_count':len(rows),'markets':rows}
+        return {'environment':'hyperliquid-testnet','read_only':True,'live_execution_enabled':False,'dex_count':len(dex_names),'market_count':len(rows),'markets':rows}
     except Exception as exc:
         raise HTTPException(status_code=502, detail='Hyperliquid testnet market-data request failed: ' + str(exc)) from exc
 
