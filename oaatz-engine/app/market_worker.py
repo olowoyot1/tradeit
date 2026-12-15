@@ -75,7 +75,7 @@ async def scan_once() -> dict:
                     "funding_rate": funding,
                     "open_interest": number(ctx.get("openInterest")),
                     "eligible_for_research": not reasons,
-                    "eligibility_reasons": reasons,
+                    "eligibility_reasons": Jsonb(reasons),
                 })
             return output
 
