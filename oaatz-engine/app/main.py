@@ -8,7 +8,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app import market_store, persistence
+from app import broker_markets, market_store, persistence
 from app.lifecycle import (
     ClosePaperPositionRequest,
     OpenPaperPositionRequest,
@@ -155,6 +155,62 @@ async def markets(eligible_only: bool = False, dex: str = "native"):
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Hyperliquid testnet market-data request failed: " + str(exc)) from exc
+
+@app.get('/brokers')
+async def brokers():
+    return {
+        "brokers": [
+            {
+                "id": broker_id,
+                **details,
+                "configured": (
+                    all(broker_markets.get_alpaca_credentials())
+                    if broker_id == "alpaca" else True
+                ),
+                "market_data_only": True,
+            }
+            for broker_id, details in broker_markets.BROKERS.items()
+        ],
+        "paper_only": True,
+        "auto_trade_enabled": False,
+        "live_execution_enabled": False,
+    }
+
+
+@app.get('/broker-markets')
+async def broker_market_data(
+    broker: str = "hyperliquid",
+    symbols: str | None = None,
+):
+    if broker not in broker_markets.BROKERS:
+        raise HTTPException(status_code=422, detail="broker must be hyperliquid, binance, bybit, or alpaca")
+    try:
+        if broker == "hyperliquid":
+            result = await markets(dex="native")
+            rows = result["markets"]
+            for row in rows:
+                row["dex"] = "hyperliquid"
+        else:
+            rows = await broker_markets.fetch_markets(broker, symbols=symbols)
+        return {
+            "broker": broker,
+            "environment": broker_markets.BROKERS[broker]["environment"],
+            "market_count": len(rows),
+            "markets": rows,
+            "market_data_only": True,
+            "paper_only": True,
+            "auto_trade_enabled": False,
+            "live_execution_enabled": False,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except broker_markets.BrokerMarketDataError as exc:
+        if broker == "alpaca" and str(exc) == "Alpaca market data is not configured":
+            raise HTTPException(status_code=503, detail="Alpaca market data requires APCA_API_KEY_ID and APCA_API_SECRET_KEY") from exc
+        raise HTTPException(status_code=502, detail=f"{broker.capitalize()} market-data request failed") from exc
+
 
 @app.get('/market-snapshot')
 async def market_snapshot():

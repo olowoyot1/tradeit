@@ -136,3 +136,46 @@ def test_research_signals_use_cached_snapshot(monkeypatch):
     assert result["signals"][0]["direction"] == "long"
     assert result["research_only"] is True
     assert result["auto_trade_enabled"] is False
+
+
+def test_brokers_catalog_stays_paper_only(monkeypatch):
+    monkeypatch.setenv("APCA_API_KEY_ID", "paper-key")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "paper-secret")
+    result = asyncio.run(main.brokers())
+    assert {broker["id"] for broker in result["brokers"]} == {
+        "hyperliquid", "binance", "bybit", "alpaca"
+    }
+    assert result["paper_only"] is True
+    assert result["auto_trade_enabled"] is False
+    assert result["live_execution_enabled"] is False
+    assert "paper-key" not in str(result)
+    assert "paper-secret" not in str(result)
+
+
+def test_broker_market_data_returns_provider_metadata(monkeypatch):
+    async def fake_fetch(broker, *, symbols=None):
+        assert broker == "binance"
+        return [{"dex": "binance", "coin": "BTCUSDT", "mark_price": 100}]
+
+    monkeypatch.setattr(main.broker_markets, "fetch_markets", fake_fetch)
+    result = asyncio.run(main.broker_market_data(broker="binance"))
+    assert result["market_count"] == 1
+    assert result["markets"][0]["coin"] == "BTCUSDT"
+    assert result["live_execution_enabled"] is False
+    assert result["auto_trade_enabled"] is False
+
+
+def test_broker_market_data_rejects_unknown_provider():
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(main.broker_market_data(broker="unknown"))
+    assert exc.value.status_code == 422
+
+
+def test_broker_market_data_reports_missing_alpaca_credentials(monkeypatch):
+    async def fail_fetch(*args, **kwargs):
+        raise main.broker_markets.BrokerMarketDataError("Alpaca market data is not configured")
+
+    monkeypatch.setattr(main.broker_markets, "fetch_markets", fail_fetch)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(main.broker_market_data(broker="alpaca"))
+    assert exc.value.status_code == 503

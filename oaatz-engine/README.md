@@ -2,7 +2,7 @@
 
 ## Safety boundary
 
-This service reads public Hyperliquid testnet market data and maintains a simulated paper-trading ledger in PostgreSQL. It has no wallet signing, order placement, withdrawals, or live execution code. The API explicitly reports `live_execution_enabled: false`.
+This service reads market data from Hyperliquid, Binance, Bybit, and Alpaca, and maintains a simulated paper-trading ledger in PostgreSQL. Alpaca API credentials are used only for read-only market data. No broker order endpoints, wallet signing, withdrawals, or live execution are implemented; the API explicitly reports `live_execution_enabled: false`. Automated paper trading is disabled until an execution strategy is defined and validated.
 
 Do not expose this development API publicly without authentication and request controls. Never put wallet secrets or private keys in this project.
 
@@ -26,8 +26,10 @@ No database URL or credentials are stored in this repository. Without `DATABASE_
 
 - `GET /health` — service and safety status.
 - `GET /risk-policy` — configured risk limits.
-- `GET /markets` — native perpetuals plus discovered HIP-3 DEX markets.
-- `GET /markets?eligible_only=true` — markets passing current research data-quality filters.
+- `GET /markets` — Hyperliquid native perpetuals (or a selected HIP-3 DEX via `dex`).
+- `GET /broker-markets?broker=hyperliquid|binance|bybit|alpaca` — normalized read-only market data from a selected venue; Alpaca accepts an optional comma-separated `symbols` list (up to 25 tickers).
+- `GET /brokers` — supported venues and whether their market-data configuration is present; never returns credentials.
+- `GET /markets?eligible_only=true` — Hyperliquid markets passing current research data-quality filters.
 - `POST /paper/simulate` — deterministic hypothetical round-trip simulation; never submits an exchange order.
 - `POST /paper/positions` — open a persisted simulated position.
 - `GET /paper/positions?status=open` — list persisted positions (up to 500).
@@ -109,7 +111,9 @@ The worker only reads public Hyperliquid testnet market metadata and writes snap
 
 ### Current boundaries
 
-- Dashboard and API are testnet/read-only.
+- Hyperliquid, Binance USD-M, and Bybit linear feeds use their public read-only testnet market-data endpoints. Binance/Bybit testnet rows are excluded from research eligibility because testnet volume and funding are not representative of live liquidity.
+- Alpaca uses its IEX stock market-data endpoint and the configured API key/secret only for reads; broker orders are not submitted.
+- All paper positions are simulated in the internal ledger. Automatic paper execution remains disabled pending an explicit strategy definition.
 - Paper-trade routes require migration 001 and `DATABASE_URL`.
 - Cached market snapshots require migration 002 and a running worker.
 - Direct `/markets` reads one DEX per request (native by default; pass `?dex=DEX_NAME` for a HIP-3 DEX). Full-universe discovery is performed sequentially by the persistent worker to avoid exchange rate limits. `?dex=all` is intentionally rejected on the serverless API.
