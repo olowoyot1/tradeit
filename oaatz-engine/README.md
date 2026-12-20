@@ -2,7 +2,7 @@
 
 ## Safety boundary
 
-This service reads public Hyperliquid testnet market data and maintains a simulated paper-trading ledger in PostgreSQL. It has no wallet signing, order placement, withdrawals, or live execution code. The API explicitly reports `live_execution_enabled: false`.
+This service reads market data from Hyperliquid, Binance, Bybit, and Alpaca, and maintains a simulated paper-trading ledger in PostgreSQL. Alpaca API credentials are used only for read-only market data. No broker order endpoints, wallet signing, withdrawals, or live execution are implemented; the API explicitly reports `live_execution_enabled: false`. Automated paper strategy runs are opt-in and remain simulated in the internal ledger; `PAPER_STRATEGY_ENABLED` defaults to `false`. No broker order endpoint is called.
 
 Do not expose this development API publicly without authentication and request controls. Never put wallet secrets or private keys in this project.
 
@@ -26,8 +26,10 @@ No database URL or credentials are stored in this repository. Without `DATABASE_
 
 - `GET /health` — service and safety status.
 - `GET /risk-policy` — configured risk limits.
-- `GET /markets` — native perpetuals plus discovered HIP-3 DEX markets.
-- `GET /markets?eligible_only=true` — markets passing current research data-quality filters.
+- `GET /markets` — Hyperliquid native perpetuals (or a selected HIP-3 DEX via `dex`).
+- `GET /broker-markets?broker=hyperliquid|binance|bybit|alpaca` — normalized read-only market data from a selected venue; Alpaca accepts an optional comma-separated `symbols` list (up to 25 tickers).
+- `GET /brokers` — supported venues and whether their market-data configuration is present; never returns credentials.
+- `GET /markets?eligible_only=true` — Hyperliquid markets passing current research data-quality filters.
 - `POST /paper/simulate` — deterministic hypothetical round-trip simulation; never submits an exchange order.
 - `POST /paper/positions` — open a persisted simulated position.
 - `GET /paper/positions?status=open` — list persisted positions (up to 500).
@@ -82,6 +84,7 @@ The FastAPI service now serves the dashboard at `/`. It reads testnet market dat
 2. Apply migrations in order:
    - `migrations/001_paper_ledger.sql`
    - `migrations/002_market_scanner.sql`
+   - `migrations/003_paper_strategy.sql`
 3. Add `DATABASE_URL` to the Vercel project environment variables for the `tradeit` project. Use the Neon pooled connection string where appropriate. Never commit it to Git or paste it into chat.
 4. Redeploy the API.
 
@@ -109,16 +112,26 @@ The worker only reads public Hyperliquid testnet market metadata and writes snap
 
 ### Current boundaries
 
-- Dashboard and API are testnet/read-only.
+- Hyperliquid, Binance USD-M, and Bybit linear feeds use their public read-only testnet market-data endpoints. Binance/Bybit testnet rows are excluded from research eligibility because testnet volume and funding are not representative of live liquidity.
+- Alpaca uses its IEX stock market-data endpoint and the configured API key/secret only for reads; broker orders are not submitted.
+- All paper positions are simulated in the internal ledger. The defined momentum strategy can be enabled for completed scans with `PAPER_STRATEGY_ENABLED=true`; it remains off by default and never submits broker orders.
 - Paper-trade routes require migration 001 and `DATABASE_URL`.
 - Cached market snapshots require migration 002 and a running worker.
 - Direct `/markets` reads one DEX per request (native by default; pass `?dex=DEX_NAME` for a HIP-3 DEX). Full-universe discovery is performed sequentially by the persistent worker to avoid exchange rate limits. `?dex=all` is intentionally rejected on the serverless API.
 - No live order execution, wallet signing, or withdrawals are implemented.
 
 
-### Research signal baseline
+### Paper strategy v1
 
-`GET /research/signals` produces transparent, rule-based momentum watch candidates from the latest persisted market snapshot. It uses the 24-hour price move, notional volume, and funding rate to rank candidates. This is a research baseline, not an LLM-generated forecast or a trade recommendation. Signals are always `research_only`; `auto_trade_enabled` and live execution remain false. An AI model, historical candle features, human approval queue, and paper auto-execution have not been connected yet.
+`GET /research/signals` remains a research-only endpoint. The separate `momentum-paper-v1` evaluator consumes successful full-universe snapshots in the persistent worker and can create simulated ledger positions when `PAPER_STRATEGY_ENABLED=true` (default `false`). Set `PAPER_STRATEGY_EQUITY_USD` to the paper account's starting equity; it defaults to `$180`. The status and exact rules are available at `GET /paper/strategy/status`.
+
+- Universe: eligible markets with at least `$1M` daily notional volume and funding inside the existing `±0.10%` gate.
+- Entry: existing 24-hour momentum signal with confidence `≥70`; observe it on one full scan, then enter on the next successful scan only if adverse drift is at most `0.25%`.
+- Exit: `1%` stop, `2%` target, or a `24-hour` time stop. Stops are checked before targets. Exits use the next observed scan price and model adverse slippage and fees.
+- Limits: `0.25%` equity risk per trade, `2×` leverage, at most `3` concurrent ledger positions (including manual positions), 30-minute per-market cooldown, and a `1%` daily loss stop. No averaging down or pyramiding.
+- Idempotency: each completed scan is processed once under a database advisory lock; deterministic client trade IDs prevent duplicate entries. Strategy observations and scan outcomes are persisted.
+
+This is a test harness, not a backtested or validated trading edge. Snapshot cadence can leave stop/target touches between scans unobserved. Paper automation is off until explicitly enabled, and `live_execution_enabled` remains false.
 
 
 ## Render always-on market worker
