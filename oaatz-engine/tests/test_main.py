@@ -6,6 +6,30 @@ from fastapi import HTTPException
 from app import main
 
 
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://api.hyperliquid-testnet.xyz", True),
+        ("https://api.hyperliquid-testnet.xyz/", True),
+        ("http://api.hyperliquid-testnet.xyz", False),
+        ("https://api.hyperliquid-testnet.xyz.attacker.invalid", False),
+        ("https://attacker.invalid/api.hyperliquid-testnet.xyz", False),
+        ("https://user@api.hyperliquid-testnet.xyz", False),
+        ("https://api.hyperliquid-testnet.xyz.evil:443", False),
+        ("not a URL", False),
+    ],
+)
+def test_testnet_base_url_requires_exact_https_host(url, expected):
+    assert main.is_testnet_base_url(url) is expected
+
+
+def test_number_rejects_nonfinite_and_invalid_values():
+    assert main.number("NaN") is None
+    assert main.number("Infinity") is None
+    assert main.number("not-a-number") is None
+    assert main.number("12.5") == 12.5
+
+
 def test_market_scan_covers_native_and_hip3_and_marks_eligibility(monkeypatch):
     calls = []
 

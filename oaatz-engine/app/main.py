@@ -1,16 +1,23 @@
 import asyncio
+import math
+from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
-from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.lifecycle import ClosePaperPositionRequest, OpenPaperPositionRequest, prepare_open
+from app import market_store, persistence
+from app.lifecycle import (
+    ClosePaperPositionRequest,
+    OpenPaperPositionRequest,
+    prepare_open,
+)
+from app.market_scanner import run_batch
 from app.paper import PaperTradeRequest, simulate_round_trip
 from app.signals import generate_research_signals
-from app import persistence, market_store
-from app.market_scanner import run_batch
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -19,9 +26,26 @@ class Settings(BaseSettings):
     max_abs_funding_rate: float = 0.001
     http_timeout_seconds: float = 10
 
+def is_testnet_base_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname == "api.hyperliquid-testnet.xyz"
+            and parsed.port in (None, 443)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.path in ("", "/")
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
 settings = Settings()
-if 'api.hyperliquid-testnet.xyz' not in settings.hyperliquid_base_url:
-    raise RuntimeError('This development service is restricted to Hyperliquid testnet.')
+if not is_testnet_base_url(settings.hyperliquid_base_url):
+    raise RuntimeError("This development service is restricted to the Hyperliquid testnet API host.")
 app = FastAPI(title='OAATZ AI Trading Desk API', version='0.3.0')
 
 @app.get('/', include_in_schema=False)
@@ -53,8 +77,9 @@ async def info(payload):
 
 def number(value):
     try:
-        return float(value) if value is not None else None
-    except (TypeError, ValueError):
+        parsed = float(value) if value is not None else None
+        return parsed if parsed is not None and math.isfinite(parsed) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 @app.get('/health')
