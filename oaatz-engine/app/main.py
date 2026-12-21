@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app import broker_markets, market_store, persistence
+from app.backtesting import BacktestRequest, replay_backtest
 from app.lifecycle import (
     ClosePaperPositionRequest,
     OpenPaperPositionRequest,
@@ -270,6 +271,14 @@ async def market_snapshot():
         raise HTTPException(
             status_code=500, detail="Cached market snapshot read failed"
         ) from exc
+
+
+@app.post("/research/backtest")
+async def research_backtest(request: BacktestRequest):
+    try:
+        return replay_backtest(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/research/signals")
