@@ -16,6 +16,12 @@ def test_dashboard_is_served():
     assert "MULTI-VENUE · PAPER ONLY" in response.text
 
 
+def test_account_balances_requires_owner_session():
+    response = TestClient(app).get("/account-balances")
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
 def test_health_endpoint_keeps_live_execution_disabled():
     response = TestClient(app).get("/health")
     assert response.status_code == 200
