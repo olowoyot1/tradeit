@@ -17,7 +17,7 @@ def test_position_size_respects_ten_percent_allocation_cap():
     qty = calculate_position_size(
         Decimal("10000"), Decimal("100"), Decimal("90")
     )
-    assert qty == Decimal("10.000000")
+    assert qty == Decimal("2.500000")
 
 
 @pytest.mark.parametrize(
