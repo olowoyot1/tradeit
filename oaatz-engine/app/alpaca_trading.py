@@ -86,6 +86,9 @@ class AlpacaLiveClient:
     async def open_orders(self) -> list[dict]:
         return await self._get("/v2/orders?status=open&limit=500")
 
+    async def asset(self, symbol: str) -> dict:
+        return await self._get(f"/v2/assets/{symbol}")
+
     async def status(self) -> dict:
         account, clock, positions = await __import__("asyncio").gather(
             self.account(), self.clock(), self.positions()
@@ -128,8 +131,8 @@ class AlpacaLiveClient:
         if take_profit_price <= entry_price or stop_price >= entry_price:
             raise AlpacaTradingError("Invalid bracket prices")
 
-        account, clock, positions, orders = await __import__("asyncio").gather(
-            self.account(), self.clock(), self.positions(), self.open_orders()
+        account, clock, positions, orders, asset = await __import__("asyncio").gather(
+            self.account(), self.clock(), self.positions(), self.open_orders(), self.asset(symbol)
         )
         if account.get("status") != "ACTIVE":
             raise AlpacaTradingError("Alpaca account is not ACTIVE")
@@ -139,6 +142,10 @@ class AlpacaLiveClient:
             raise AlpacaTradingError("US market is closed; no order submitted")
         if len(positions) >= MAX_OPEN_POSITIONS:
             raise AlpacaTradingError("Maximum open-position limit reached")
+        if not asset.get("tradable") or asset.get("status") != "active":
+            raise AlpacaTradingError("Alpaca reports this symbol is not currently tradable")
+        if any(position.get("symbol") == symbol for position in positions):
+            raise AlpacaTradingError("A position in this symbol already exists")
 
         equity = _decimal(account.get("equity"), "equity")
         last_equity = _decimal(account.get("last_equity"), "last_equity")
@@ -152,9 +159,9 @@ class AlpacaLiveClient:
         if qty <= 0:
             raise AlpacaTradingError("Calculated order quantity is zero")
         notional = qty * entry_price
-        buying_power = _decimal(account.get("buying_power"), "buying_power")
-        if notional > buying_power:
-            raise AlpacaTradingError("Insufficient Alpaca buying power")
+        cash = _decimal(account.get("cash"), "cash")
+        if notional > cash:
+            raise AlpacaTradingError("Insufficient settled cash; margin borrowing is disabled")
 
         signal_hash = hashlib.sha256(signal_id.encode()).hexdigest()[:20]
         client_order_id = f"oaatz-{symbol.lower()}-{signal_hash}"
