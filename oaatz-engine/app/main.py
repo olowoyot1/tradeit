@@ -500,3 +500,18 @@ async def alpaca_desk_status(
     finally:
         if client is not None:
             await client.close()
+
+
+@app.get("/alpaca/desk/opportunities")
+async def alpaca_desk_opportunities(
+    response: Response,
+    _owner: Annotated[dict, Depends(account_access.require_owner)],
+):
+    from app.alpaca_opportunities import opportunities
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        rows = await opportunities()
+        return {"broker": "alpaca", "mode": "watchlist_only",
+                "feed": "iex", "opportunities": rows, "execution_enabled": False}
+    except (broker_markets.BrokerMarketDataError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Alpaca stock data unavailable") from exc
