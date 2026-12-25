@@ -7,10 +7,10 @@ from app.alpaca_trading import AlpacaTradingError, calculate_position_size
 
 def test_position_size_respects_risk_budget():
     qty = calculate_position_size(
-        Decimal("10000"), Decimal("100"), Decimal("99")
+        Decimal("10000"), Decimal("100"), Decimal("95")
     )
-    assert qty == Decimal("25.000000")
-    assert qty * Decimal("1") == Decimal("25")
+    assert qty == Decimal("5.000000")
+    assert qty * Decimal("5") == Decimal("25")
 
 
 def test_position_size_respects_ten_percent_allocation_cap():
