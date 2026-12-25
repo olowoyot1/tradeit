@@ -515,3 +515,30 @@ async def alpaca_desk_opportunities(
                 "feed": "iex", "opportunities": rows, "execution_enabled": False}
     except (broker_markets.BrokerMarketDataError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="Alpaca stock data unavailable") from exc
+
+@app.get("/alpaca/desk/strategy")
+async def alpaca_strategy(
+    response: Response,
+    _owner: Annotated[dict, Depends(account_access.require_owner)],
+):
+    from app.alpaca_strategy_worker import run_strategy
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return await run_strategy()
+    except (broker_markets.BrokerMarketDataError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Alpaca strategy data unavailable") from exc
+
+
+@app.get("/cron/alpaca-strategy")
+async def cron_alpaca_strategy(authorization: str | None = Header(default=None)):
+    import hmac
+    from app.alpaca_strategy_worker import run_strategy
+    secret = os.getenv("CRON_SECRET")
+    if not secret:
+        raise HTTPException(status_code=503, detail="CRON_SECRET is required")
+    if not hmac.compare_digest(authorization or "", f"Bearer {secret}"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        return await run_strategy()
+    except (broker_markets.BrokerMarketDataError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Alpaca strategy data unavailable") from exc
