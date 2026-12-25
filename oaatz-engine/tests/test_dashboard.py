@@ -8,6 +8,12 @@ def test_dashboard_is_served():
     assert response.status_code == 200
     assert "OAATZ AI Trading Desk" in response.text
     assert "LIVE EXECUTION: DISABLED" in response.text
+    assert "Markets across venues" in response.text
+    assert 'value="hyperliquid"' in response.text
+    assert 'value="binance"' in response.text
+    assert 'value="bybit"' in response.text
+    assert 'value="alpaca"' in response.text
+    assert "MULTI-VENUE · PAPER ONLY" in response.text
 
 
 def test_health_endpoint_keeps_live_execution_disabled():
