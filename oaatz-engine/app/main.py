@@ -1,14 +1,17 @@
 import asyncio
 import math
+import os
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app import broker_markets, market_store, persistence
+from app import account_access, broker_markets, market_store, persistence
 from app.lifecycle import (
     ClosePaperPositionRequest,
     OpenPaperPositionRequest,
@@ -17,6 +20,8 @@ from app.lifecycle import (
 from app.market_scanner import run_batch
 from app.paper import PaperTradeRequest, simulate_round_trip
 from app.signals import generate_research_signals
+
+load_dotenv(".env.development.local", override=False)
 
 
 class Settings(BaseSettings):
@@ -55,6 +60,27 @@ app = FastAPI(title="OAATZ AI Trading Desk API", version="0.3.0")
 @app.get("/", include_in_schema=False)
 async def dashboard():
     return FileResponse(Path(__file__).with_name("dashboard.html"))
+
+
+@app.get("/auth/config")
+async def auth_config():
+    base_url = os.getenv("NEON_AUTH_BASE_URL", "").strip().rstrip("/")
+    if not base_url.startswith("https://"):
+        raise HTTPException(status_code=503, detail="Authentication is not configured.")
+    return {"base_url": base_url}
+
+
+@app.get("/account-balances")
+async def account_balances(
+    response: Response,
+    _owner: Annotated[dict, Depends(account_access.require_owner)],
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    alpaca, binance = await asyncio.gather(
+        account_access.fetch_alpaca_account(),
+        account_access.fetch_binance_account(),
+    )
+    return {"read_only": True, "accounts": [alpaca, binance]}
 
 
 async def info(payload):
