@@ -481,3 +481,22 @@ async def cron_market_scan(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Market scan batch failed") from exc
+
+
+@app.get("/alpaca/desk/status")
+async def alpaca_desk_status(
+    response: Response,
+    _owner: Annotated[dict, Depends(account_access.require_owner)],
+):
+    """Authenticated, read-only Alpaca account status for the desk."""
+    from app.alpaca_trading import AlpacaLiveClient, AlpacaTradingError
+    response.headers["Cache-Control"] = "private, no-store"
+    client = None
+    try:
+        client = AlpacaLiveClient()
+        return await client.status()
+    except (AlpacaTradingError, httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Alpaca account status unavailable") from exc
+    finally:
+        if client is not None:
+            await client.close()
